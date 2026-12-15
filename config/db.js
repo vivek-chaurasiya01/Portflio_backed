@@ -1,3 +1,4 @@
+const dns = require('dns');
 const mongoose = require('mongoose');
 
 const READY_STATES = {
@@ -16,6 +17,11 @@ async function connectDB() {
   if (!mongoUri) {
     console.warn('[DB] MONGO_URI not set in .env — running without database connection.');
     return false;
+  }
+
+  // Ensure SRV records resolve reliably on Windows networks blocking local SRV DNS queries
+  if (mongoUri.startsWith('mongodb+srv://')) {
+    dns.setServers(['8.8.8.8', '1.1.1.1']);
   }
 
   try {

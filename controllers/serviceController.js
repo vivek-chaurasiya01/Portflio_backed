@@ -1,16 +1,20 @@
 const Service = require('../models/Service');
-const { removeUploadedFile } = require('../middleware/uploadMiddleware');
+const { fileToBase64DataUrl } = require('../middleware/uploadMiddleware');
 const { parseStringList } = require('../utils/helpers');
 
 /**
- * Create a new service with uploaded image.
+ * Create a new service with Base64 image.
  * POST /api/services
  */
 const createService = async (req, res, next) => {
   try {
-    if (!req.file) {
+    const imageDataUrl = req.file
+      ? fileToBase64DataUrl(req.file)
+      : (req.body.image || '').trim();
+
+    if (!imageDataUrl) {
       res.status(400);
-      throw new Error('Service image file is required (field name: image)');
+      throw new Error('Service image is required (upload image file or Base64 string)');
     }
 
     const { serviceNumber, title, description, features } = req.body;
@@ -20,7 +24,7 @@ const createService = async (req, res, next) => {
       title,
       description,
       features: parseStringList(features),
-      image: `/uploads/${req.file.filename}`,
+      image: imageDataUrl,
     });
 
     res.status(201).json({
@@ -74,7 +78,7 @@ const getServiceById = async (req, res, next) => {
 };
 
 /**
- * Update a service and optionally replace its uploaded image.
+ * Update a service and optionally replace its Base64 image.
  * PUT /api/services/:id
  */
 const updateService = async (req, res, next) => {
@@ -86,22 +90,19 @@ const updateService = async (req, res, next) => {
       throw new Error('Service not found');
     }
 
-    const { serviceNumber, title, description, features } = req.body;
-    const oldImage = existing.image;
+    const { serviceNumber, title, description, features, image } = req.body;
 
     if (serviceNumber !== undefined) existing.serviceNumber = serviceNumber;
     if (title !== undefined) existing.title = title;
     if (description !== undefined) existing.description = description;
     if (features !== undefined) existing.features = parseStringList(features);
     if (req.file) {
-      existing.image = `/uploads/${req.file.filename}`;
+      existing.image = fileToBase64DataUrl(req.file);
+    } else if (image !== undefined && image.trim()) {
+      existing.image = image.trim();
     }
 
     const updated = await existing.save();
-
-    if (req.file && oldImage && oldImage !== updated.image) {
-      removeUploadedFile(oldImage);
-    }
 
     res.status(200).json({
       success: true,
@@ -114,7 +115,7 @@ const updateService = async (req, res, next) => {
 };
 
 /**
- * Delete a service and its uploaded image.
+ * Delete a service by ID.
  * DELETE /api/services/:id
  */
 const deleteService = async (req, res, next) => {
@@ -125,8 +126,6 @@ const deleteService = async (req, res, next) => {
       res.status(404);
       throw new Error('Service not found');
     }
-
-    removeUploadedFile(deleted.image);
 
     res.status(200).json({
       success: true,

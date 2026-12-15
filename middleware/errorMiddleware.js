@@ -1,5 +1,3 @@
-const fs = require('fs');
-
 /**
  * Handle unmatched routes with a 404 error.
  */
@@ -11,13 +9,8 @@ const notFound = (req, res, next) => {
 
 /**
  * Centralized Express error handler.
- * Cleans up any newly uploaded file if request fails.
  */
 const errorHandler = (err, req, res, next) => {
-  if (req.file && req.file.path) {
-    fs.unlink(req.file.path, () => {});
-  }
-
   let statusCode = err.statusCode || (res.statusCode && res.statusCode !== 200 ? res.statusCode : 500);
   let message = err.message || 'Internal Server Error';
 

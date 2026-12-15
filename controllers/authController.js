@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const Admin = require('../models/Admin');
 const { JWT_SECRET } = require('../middleware/authMiddleware');
-const { removeUploadedFile } = require('../middleware/uploadMiddleware');
+const { fileToBase64DataUrl } = require('../middleware/uploadMiddleware');
 
 function sanitizeAdmin(admin) {
   return {
@@ -73,7 +73,7 @@ const getProfile = async (req, res, next) => {
 };
 
 /**
- * Update logged-in admin profile (details, optional avatar, optional password).
+ * Update logged-in admin profile (details, optional Base64 avatar, optional password).
  * PUT /api/auth/profile
  */
 const updateProfile = async (req, res, next) => {
@@ -84,8 +84,7 @@ const updateProfile = async (req, res, next) => {
       throw new Error('Admin account not found');
     }
 
-    const { name, email, phone, bio, currentPassword, newPassword } = req.body;
-    const oldAvatar = admin.avatar;
+    const { name, email, phone, bio, avatar, currentPassword, newPassword } = req.body;
 
     if (name !== undefined && name.trim()) admin.name = name.trim();
     if (email !== undefined && email.trim()) admin.email = email.toLowerCase().trim();
@@ -106,14 +105,12 @@ const updateProfile = async (req, res, next) => {
     }
 
     if (req.file) {
-      admin.avatar = `/uploads/${req.file.filename}`;
+      admin.avatar = fileToBase64DataUrl(req.file);
+    } else if (avatar !== undefined) {
+      admin.avatar = avatar;
     }
 
     const updated = await admin.save();
-
-    if (req.file && oldAvatar && oldAvatar !== updated.avatar) {
-      removeUploadedFile(oldAvatar);
-    }
 
     res.status(200).json({
       success: true,

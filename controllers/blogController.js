@@ -1,12 +1,36 @@
 const mongoose = require('mongoose');
 const Blog = require('../models/Blog');
-const { removeUploadedFile } = require('../middleware/uploadMiddleware');
+const { fileToBase64DataUrl } = require('../middleware/uploadMiddleware');
 const {
   parseStringList,
   slugify,
   calculateReadTime,
   buildExcerpt,
 } = require('../utils/helpers');
+
+/**
+ * Parse FAQs passed as an array or JSON string into clean { question, answer } items.
+ */
+function parseFaqs(raw) {
+  let list = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      list = JSON.parse(trimmed);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+
+  return list
+    .map((item) => ({
+      question: String(item?.question || '').trim(),
+      answer: String(item?.answer || '').trim(),
+    }))
+    .filter((item) => item.question && item.answer);
+}
 
 /**
  * Generate a unique URL slug from input text or title.
@@ -39,7 +63,7 @@ function buildIdentifierFilter(slugOrId) {
 }
 
 /**
- * Create a new blog post with auto/custom slug and optional cover image upload.
+ * Create a new blog post with auto/custom slug, SEO fields, FAQs, and optional Base64 cover image.
  * POST /api/blogs
  */
 const createBlog = async (req, res, next) => {
@@ -52,6 +76,10 @@ const createBlog = async (req, res, next) => {
       coverImage,
       category,
       tags,
+      seoKeywords,
+      metaTitle,
+      metaDescription,
+      faqs,
       author,
       readTime,
       externalLink,
@@ -68,17 +96,23 @@ const createBlog = async (req, res, next) => {
     }
 
     const finalCoverImage = req.file
-      ? `/uploads/${req.file.filename}`
+      ? fileToBase64DataUrl(req.file)
       : (coverImage || '').trim();
+
+    const finalExcerpt = excerpt && excerpt.trim() ? excerpt.trim() : buildExcerpt(content);
 
     const blog = await Blog.create({
       title,
       slug: finalSlug,
-      excerpt: excerpt && excerpt.trim() ? excerpt.trim() : buildExcerpt(content),
+      excerpt: finalExcerpt,
       content,
       coverImage: finalCoverImage,
       category: category || 'General',
       tags: parseStringList(tags),
+      seoKeywords: parseStringList(seoKeywords),
+      metaTitle: (metaTitle || title || '').trim(),
+      metaDescription: (metaDescription || finalExcerpt).trim(),
+      faqs: parseFaqs(faqs),
       author: author || 'Vivek Chaurasiya',
       readTime: readTime || calculateReadTime(content),
       externalLink: externalLink || '',
@@ -113,7 +147,12 @@ const getBlogs = async (req, res, next) => {
     if (tag) filter.tags = { $in: [new RegExp(`^${tag}$`, 'i')] };
     if (search && search.trim()) {
       const regex = new RegExp(search.trim(), 'i');
-      filter.$or = [{ title: regex }, { excerpt: regex }, { tags: regex }];
+      filter.$or = [
+        { title: regex },
+        { excerpt: regex },
+        { tags: regex },
+        { seoKeywords: regex },
+      ];
     }
 
     const total = await Blog.countDocuments(filter);
@@ -164,7 +203,7 @@ const getBlogBySlug = async (req, res, next) => {
 };
 
 /**
- * Update a blog post by slug (or ID) and optionally replace cover image.
+ * Update a blog post by slug (or ID) and optionally replace cover image as Base64.
  * PUT /api/blogs/:slug
  */
 const updateBlog = async (req, res, next) => {
@@ -184,13 +223,15 @@ const updateBlog = async (req, res, next) => {
       coverImage,
       category,
       tags,
+      seoKeywords,
+      metaTitle,
+      metaDescription,
+      faqs,
       author,
       readTime,
       externalLink,
       status,
     } = req.body;
-
-    const oldCoverImage = existing.coverImage;
 
     if (title !== undefined) existing.title = title;
     if (slug !== undefined) {
@@ -211,6 +252,10 @@ const updateBlog = async (req, res, next) => {
     if (excerpt !== undefined) existing.excerpt = excerpt;
     if (category !== undefined) existing.category = category;
     if (tags !== undefined) existing.tags = parseStringList(tags);
+    if (seoKeywords !== undefined) existing.seoKeywords = parseStringList(seoKeywords);
+    if (metaTitle !== undefined) existing.metaTitle = metaTitle;
+    if (metaDescription !== undefined) existing.metaDescription = metaDescription;
+    if (faqs !== undefined) existing.faqs = parseFaqs(faqs);
     if (author !== undefined) existing.author = author;
     if (readTime !== undefined) existing.readTime = readTime;
     if (externalLink !== undefined) existing.externalLink = externalLink;
@@ -222,16 +267,12 @@ const updateBlog = async (req, res, next) => {
     }
 
     if (req.file) {
-      existing.coverImage = `/uploads/${req.file.filename}`;
+      existing.coverImage = fileToBase64DataUrl(req.file);
     } else if (coverImage !== undefined) {
       existing.coverImage = coverImage;
     }
 
     const updated = await existing.save();
-
-    if (req.file && oldCoverImage && oldCoverImage !== updated.coverImage) {
-      removeUploadedFile(oldCoverImage);
-    }
 
     res.status(200).json({
       success: true,
@@ -245,7 +286,7 @@ const updateBlog = async (req, res, next) => {
 };
 
 /**
- * Delete a blog post by slug (or ID) and remove its local cover image.
+ * Delete a blog post by slug (or ID).
  * DELETE /api/blogs/:slug
  */
 const deleteBlog = async (req, res, next) => {
@@ -258,8 +299,6 @@ const deleteBlog = async (req, res, next) => {
       res.status(404);
       throw new Error('Blog post not found');
     }
-
-    removeUploadedFile(deleted.coverImage);
 
     res.status(200).json({
       success: true,

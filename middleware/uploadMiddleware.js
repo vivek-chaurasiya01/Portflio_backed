@@ -1,8 +1,5 @@
-const fs = require('fs');
-const path = require('path');
 const multer = require('multer');
 
-const UPLOAD_DIR = path.resolve(__dirname, '..', 'uploads');
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
@@ -12,24 +9,7 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/svg+xml',
 ]);
 
-if (!fs.existsSync(UPLOAD_DIR)) {
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, UPLOAD_DIR);
-  },
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const baseName = path
-      .basename(file.originalname, ext)
-      .replace(/[^a-zA-Z0-9_-]/g, '-')
-      .slice(0, 40);
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
-    cb(null, `${baseName || 'upload'}-${uniqueSuffix}${ext}`);
-  },
-});
+const storage = multer.memoryStorage();
 
 const fileFilter = (req, file, cb) => {
   if (ALLOWED_MIME_TYPES.has(file.mimetype)) {
@@ -47,18 +27,12 @@ const upload = multer({
 });
 
 /**
- * Safely delete an uploaded file inside the local uploads folder.
+ * Convert a Multer memory file buffer into a Base64 Data URL string.
  */
-function removeUploadedFile(fileUrlPath) {
-  if (!fileUrlPath || !fileUrlPath.startsWith('/uploads/')) return;
-  const filename = path.basename(fileUrlPath);
-  const fullPath = path.join(UPLOAD_DIR, filename);
-
-  fs.unlink(fullPath, (err) => {
-    if (err && err.code !== 'ENOENT') {
-      console.error(`[UPLOAD] Failed to delete file ${filename}: ${err.message}`);
-    }
-  });
+function fileToBase64DataUrl(file) {
+  if (!file || !file.buffer) return '';
+  const mime = file.mimetype || 'image/png';
+  return `data:${mime};base64,${file.buffer.toString('base64')}`;
 }
 
-module.exports = { upload, UPLOAD_DIR, removeUploadedFile };
+module.exports = { upload, fileToBase64DataUrl };

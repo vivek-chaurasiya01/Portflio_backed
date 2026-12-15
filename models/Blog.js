@@ -1,5 +1,21 @@
 const mongoose = require('mongoose');
 
+const faqItemSchema = new mongoose.Schema(
+  {
+    question: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    answer: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+  },
+  { _id: false }
+);
+
 const blogSchema = new mongoose.Schema(
   {
     title: {
@@ -36,6 +52,24 @@ const blogSchema = new mongoose.Schema(
     },
     tags: {
       type: [String],
+      default: [],
+    },
+    seoKeywords: {
+      type: [String],
+      default: [],
+    },
+    metaTitle: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    metaDescription: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    faqs: {
+      type: [faqItemSchema],
       default: [],
     },
     author: {

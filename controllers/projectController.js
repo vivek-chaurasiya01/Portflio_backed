@@ -1,16 +1,20 @@
 const Project = require('../models/Project');
-const { removeUploadedFile } = require('../middleware/uploadMiddleware');
+const { fileToBase64DataUrl } = require('../middleware/uploadMiddleware');
 const { parseStringList } = require('../utils/helpers');
 
 /**
- * Create a new project with uploaded image.
+ * Create a new project with Base64 image.
  * POST /api/projects
  */
 const createProject = async (req, res, next) => {
   try {
-    if (!req.file) {
+    const imageDataUrl = req.file
+      ? fileToBase64DataUrl(req.file)
+      : (req.body.image || '').trim();
+
+    if (!imageDataUrl) {
       res.status(400);
-      throw new Error('Project image file is required (field name: image)');
+      throw new Error('Project image is required (upload image file or Base64 string)');
     }
 
     const { title, description, category, tag, techStack, liveDemo, github } = req.body;
@@ -23,7 +27,7 @@ const createProject = async (req, res, next) => {
       techStack: parseStringList(techStack),
       liveDemo,
       github,
-      image: `/uploads/${req.file.filename}`,
+      image: imageDataUrl,
     });
 
     res.status(201).json({
@@ -89,7 +93,7 @@ const getProjectById = async (req, res, next) => {
 };
 
 /**
- * Update a project and optionally replace its uploaded image.
+ * Update a project and optionally replace its Base64 image.
  * PUT /api/projects/:id
  */
 const updateProject = async (req, res, next) => {
@@ -101,8 +105,7 @@ const updateProject = async (req, res, next) => {
       throw new Error('Project not found');
     }
 
-    const { title, description, category, tag, techStack, liveDemo, github } = req.body;
-    const oldImage = existing.image;
+    const { title, description, category, tag, techStack, liveDemo, github, image } = req.body;
 
     if (title !== undefined) existing.title = title;
     if (description !== undefined) existing.description = description;
@@ -112,14 +115,12 @@ const updateProject = async (req, res, next) => {
     if (liveDemo !== undefined) existing.liveDemo = liveDemo;
     if (github !== undefined) existing.github = github;
     if (req.file) {
-      existing.image = `/uploads/${req.file.filename}`;
+      existing.image = fileToBase64DataUrl(req.file);
+    } else if (image !== undefined && image.trim()) {
+      existing.image = image.trim();
     }
 
     const updated = await existing.save();
-
-    if (req.file && oldImage && oldImage !== updated.image) {
-      removeUploadedFile(oldImage);
-    }
 
     res.status(200).json({
       success: true,
@@ -132,7 +133,7 @@ const updateProject = async (req, res, next) => {
 };
 
 /**
- * Delete a project and its uploaded image.
+ * Delete a project by ID.
  * DELETE /api/projects/:id
  */
 const deleteProject = async (req, res, next) => {
@@ -143,8 +144,6 @@ const deleteProject = async (req, res, next) => {
       res.status(404);
       throw new Error('Project not found');
     }
-
-    removeUploadedFile(deleted.image);
 
     res.status(200).json({
       success: true,
